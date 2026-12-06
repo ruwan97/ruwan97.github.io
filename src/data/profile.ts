@@ -128,6 +128,14 @@ export const education = [
 
 export const projects = [
   {
+    name: 'Japanese Onomatopoeia',
+    desc: 'Learning app for 185 Japanese sound and feeling words — audio, flashcards, quizzes and progress tracking. Flutter mobile app plus an installable web app.',
+    tags: ['Flutter', 'React', 'TypeScript', 'Firebase'],
+    url: 'https://japanese-onomatopoeia.web.app',
+    featured: true,
+    live: true,
+  },
+  {
     name: 'Spring Boot 3 JWT Security',
     desc: 'Stateless authentication and role-based authorisation for REST APIs using Spring Boot 3, Spring Security and JWT.',
     tags: ['Java', 'Spring Boot 3', 'JWT'],

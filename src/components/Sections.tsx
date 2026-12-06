@@ -251,7 +251,7 @@ export function Projects() {
   return (
     <section id="projects" className="mx-auto max-w-6xl scroll-mt-24 px-5 py-24 md:px-8 md:py-32">
       <SectionHeading index="05" kicker="Projects" title={<>Things I’ve <span className="text-gradient">built</span></>} />
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         {featured.map((p, i) => (
           <Reveal key={p.name} delay={i * 0.1}>
             <motion.a href={p.url} target="_blank" rel="noreferrer" whileHover={{ y: -6 }} transition={{ type: 'spring', stiffness: 300, damping: 20 }} className="block h-full">
@@ -259,6 +259,11 @@ export function Projects() {
                 <div className="relative h-36 overflow-hidden border-b border-white/5 bg-gradient-to-br from-cyan-500/10 via-indigo-500/10 to-violet-500/10">
                   <div className="grid-bg absolute inset-0 opacity-60" />
                   <span className="absolute bottom-3 left-5 font-display text-5xl font-bold text-white/10 transition group-hover:text-white/20">0{i + 1}</span>
+                  {'live' in p && p.live && (
+                    <span className="absolute left-5 top-4 inline-flex items-center gap-1.5 rounded-full bg-emerald-400/10 px-2.5 py-1 font-mono text-[11px] text-emerald-300 ring-1 ring-emerald-400/30">
+                      <span className="size-1.5 animate-pulse rounded-full bg-emerald-400" /> Live demo
+                    </span>
+                  )}
                   <span className="absolute right-4 top-4 rounded-full bg-ink/60 p-2 text-slate-300 ring-1 ring-white/10 transition group-hover:rotate-45 group-hover:text-accent">
                     <ArrowUpRight size={16} />
                   </span>
