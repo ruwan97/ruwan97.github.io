@@ -114,10 +114,23 @@ jobs:
           export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
           npx -y firebase-tools@15 hosting:sites:get "$SITE_ID" --project "$PROJECT_ID" --non-interactive >/dev/null 2>&1 \
             || npx -y firebase-tools@15 hosting:sites:create "$SITE_ID" --project "$PROJECT_ID" --non-interactive
-          ONLY=hosting
-          [ -f firestore.rules ] && ONLY=hosting,firestore:rules
-          npx -y firebase-tools@15 deploy --only "$ONLY" --project "$PROJECT_ID" --non-interactive \
+          npx -y firebase-tools@15 deploy --only hosting --project "$PROJECT_ID" --non-interactive \
             --message "App ${{ steps.app.outputs.sha }}"
+          rm -f "$RUNNER_TEMP/sa.json"
+
+      # Separate so a rules problem never blocks the site. Needs the service account to have the
+      # "Service Usage Consumer" role in Google Cloud IAM.
+      - name: Deploy Firestore security rules
+        if: steps.go.outputs.deploy == 'true'
+        continue-on-error: true
+        working-directory: webapp
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          [ -f firestore.rules ] || exit 0
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          npx -y firebase-tools@15 deploy --only firestore:rules --project "$PROJECT_ID" --non-interactive
           rm -f "$RUNNER_TEMP/sa.json"
 
       - name: Remember deployed commit
