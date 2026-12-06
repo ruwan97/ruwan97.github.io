@@ -52,6 +52,27 @@ jobs:
             echo "::notice::No webapp/ folder on this ref yet (merge the web app PR). Nothing to deploy."
           fi
 
+      # Idempotent: makes sure the project has a Firebase web app (for Google sign-in) and a
+      # Firestore database (for synced progress). Prints the public web config.
+      - name: Ensure Firebase web app and Firestore
+        if: steps.app.outputs.found == 'true'
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          FB="npx -y firebase-tools@15 --project $PROJECT_ID --non-interactive"
+          APP_NAME="Japanese Onomatopoeia web"
+          APP_ID=$($FB apps:list WEB --json | jq -r --arg n "$APP_NAME" '.result[] | select(.displayName==$n) | .appId' | head -1)
+          if [ -z "$APP_ID" ]; then
+            APP_ID=$($FB apps:create WEB "$APP_NAME" --json | jq -r '.result.appId')
+          fi
+          echo "Web app: $APP_ID"
+          $FB apps:sdkconfig WEB "$APP_ID" --json | jq '.result.sdkConfig // .result'
+          $FB firestore:databases:get "(default)" >/dev/null 2>&1 \
+            || $FB firestore:databases:create "(default)" --location asia-south1
+          rm -f "$RUNNER_TEMP/sa.json"
+
       - name: Look up last deploy
         id: seen
         if: steps.app.outputs.found == 'true'
@@ -92,7 +113,9 @@ jobs:
           export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
           npx -y firebase-tools@15 hosting:sites:get "$SITE_ID" --project "$PROJECT_ID" --non-interactive >/dev/null 2>&1 \
             || npx -y firebase-tools@15 hosting:sites:create "$SITE_ID" --project "$PROJECT_ID" --non-interactive
-          npx -y firebase-tools@15 deploy --only hosting --project "$PROJECT_ID" --non-interactive \
+          ONLY=hosting
+          [ -f firestore.rules ] && ONLY=hosting,firestore:rules
+          npx -y firebase-tools@15 deploy --only "$ONLY" --project "$PROJECT_ID" --non-interactive \
             --message "App ${{ steps.app.outputs.sha }}"
           rm -f "$RUNNER_TEMP/sa.json"
 
