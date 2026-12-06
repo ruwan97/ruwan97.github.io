@@ -4,7 +4,6 @@ on:
   push:
     branches: [main]
     paths-ignore:
-      - 'sites/**'
       - '.github/workflows/deploy-onomatopoeia.yml'
   workflow_dispatch:
 

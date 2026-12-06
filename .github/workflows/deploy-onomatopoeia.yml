@@ -1,12 +1,24 @@
 name: Deploy Onomatopoeia web app (Firebase)
 
+# Builds webapp/ from the public repo ruwan97/Onomatopoeia-Japanese-App and deploys it to the
+# second Hosting site "japanese-onomatopoeia" in project ruwan-chamikara, reusing this repo's
+# FIREBASE_SERVICE_ACCOUNT secret. Runs daily and deploys only when the app repo has changed.
+
 on:
+  schedule:
+    - cron: '17 21 * * *'   # 02:47 Sri Lanka time
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit of the app repo to deploy
+        default: master
+      force:
+        description: Deploy even if this commit was already deployed
+        type: boolean
+        default: false
   push:
     branches: [main]
-    paths:
-      - 'sites/onomatopoeia/**'
-      - '.github/workflows/deploy-onomatopoeia.yml'
-  workflow_dispatch:
+    paths: ['.github/workflows/deploy-onomatopoeia.yml']
 
 permissions:
   contents: read
@@ -15,39 +27,81 @@ concurrency:
   group: onomatopoeia-site
   cancel-in-progress: true
 
+env:
+  APP_REPO: ruwan97/Onomatopoeia-Japanese-App
+  SITE_ID: japanese-onomatopoeia
+  PROJECT_ID: ruwan-chamikara
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: sites/onomatopoeia
-    env:
-      SITE_ID: japanese-onomatopoeia
-      PROJECT_ID: ruwan-chamikara
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out app repo
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.APP_REPO }}
+          ref: ${{ inputs.ref || 'master' }}
+
+      - name: Check for web app
+        id: app
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          if [ -f webapp/package.json ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No webapp/ folder on this ref yet (merge the web app PR). Nothing to deploy."
+          fi
+
+      - name: Look up last deploy
+        id: seen
+        if: steps.app.outputs.found == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: .deployed
+          key: onomatopoeia-deployed-${{ steps.app.outputs.sha }}
+          lookup-only: true
+
+      - name: Decide
+        id: go
+        run: |
+          if [ "${{ steps.app.outputs.found }}" = "true" ] && { [ "${{ steps.seen.outputs.cache-hit }}" != "true" ] || [ "${{ inputs.force }}" = "true" ]; }; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Nothing new to deploy (commit ${{ steps.app.outputs.sha }})."
+          fi
+
       - uses: actions/setup-node@v4
+        if: steps.go.outputs.deploy == 'true'
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: webapp/package-lock.json
 
-      - name: Write service account key
+      - name: Build
+        if: steps.go.outputs.deploy == 'true'
+        working-directory: webapp
+        run: npm ci && npm run build
+
+      - name: Deploy to Firebase Hosting
+        if: steps.go.outputs.deploy == 'true'
+        working-directory: webapp
         env:
           SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
           printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
-          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/sa.json" >> "$GITHUB_ENV"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
+          npx -y firebase-tools@15 hosting:sites:get "$SITE_ID" --project "$PROJECT_ID" --non-interactive >/dev/null 2>&1 \
+            || npx -y firebase-tools@15 hosting:sites:create "$SITE_ID" --project "$PROJECT_ID" --non-interactive
+          npx -y firebase-tools@15 deploy --only hosting --project "$PROJECT_ID" --non-interactive \
+            --message "App ${{ steps.app.outputs.sha }}"
+          rm -f "$RUNNER_TEMP/sa.json"
 
-      - name: Create Hosting site if missing
-        run: |
-          if npx -y firebase-tools@15 hosting:sites:get "$SITE_ID" --project "$PROJECT_ID" --non-interactive >/dev/null 2>&1; then
-            echo "Site $SITE_ID exists"
-          else
-            npx -y firebase-tools@15 hosting:sites:create "$SITE_ID" --project "$PROJECT_ID" --non-interactive
-          fi
+      - name: Remember deployed commit
+        if: steps.go.outputs.deploy == 'true'
+        run: mkdir -p .deployed && echo "${{ steps.app.outputs.sha }}" > .deployed/sha
 
-      - name: Deploy
-        run: npx -y firebase-tools@15 deploy --only hosting --project "$PROJECT_ID" --non-interactive --message "Deploy from ${GITHUB_SHA::7}"
-
-      - name: Remove key
-        if: always()
-        run: rm -f "$RUNNER_TEMP/sa.json"
+      - uses: actions/cache/save@v4
+        if: steps.go.outputs.deploy == 'true'
+        with:
+          path: .deployed
+          key: onomatopoeia-deployed-${{ steps.app.outputs.sha }}
